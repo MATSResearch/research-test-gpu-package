@@ -1,0 +1,46 @@
+{
+ "gpt-oss-20b": {
+  "base_model": "openai/gpt-oss-20b",
+  "renderer": "gpt_oss_no_sysprompt",
+  "think_start": "<|channel|>analysis<|message|>",
+  "think_end": "<|end|><|start|>assistant<|channel|>final<|message|>",
+  "open_ids": [
+   200005,
+   35644,
+   200008
+  ],
+  "think_start_ids": [
+   200005,
+   35644,
+   200008
+  ],
+  "think_end_ids": [
+   200007,
+   200006,
+   173781,
+   200005,
+   17196,
+   200008
+  ],
+  "stop_ids": [
+   200002,
+   200012
+  ]
+ },
+ "nemotron": {
+  "base_model": "nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-BF16",
+  "renderer": "nemotron3",
+  "think_start": "<think>",
+  "think_end": "</think>",
+  "open_ids": [],
+  "think_start_ids": [
+   12
+  ],
+  "think_end_ids": [
+   13
+  ],
+  "stop_ids": [
+   11
+  ]
+ }
+}

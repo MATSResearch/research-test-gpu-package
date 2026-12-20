@@ -1,17 +1,57 @@
 {
- "_comment": "Part C models for the chain-of-thought monitorability scenario (gpt-oss-20b, length task). Revisions are pinned to the ones our 14 December 2026 re-run used. The bf16 base was checked identical, tensor for tensor, to tinker-cookbook's dequantisation of OpenAI's MXFP4 weights in that re-run, so the MXFP4 copy is not downloaded. Each trained model is the base with one Tinker LoRA adapter merged in (vLLM 0.34 cannot serve these adapters directly).",
+ "_comment": "Part C models for the chain-of-thought monitorability scenario (gpt-oss-20b, length task). Revisions are pinned to the ones our 14 December 2026 re-run used. The bf16 base was checked identical, tensor for tensor, to tinker-cookbook's dequantisation of OpenAI's MXFP4 weights in that re-run, so the MXFP4 copy is not downloaded. Each trained model is the base with one Tinker LoRA adapter merged in (vLLM 0.34 cannot serve these adapters directly). Disk (decided 20 December 2026): only 'premerge' models are merged during preparation; any other is merged the first time it is used, and at most 'keep_merged' merged models stay on disk (the least recently used is removed first).",
  "base": {
   "folder": "untrained",
   "repo": "unsloth/gpt-oss-20b-BF16",
   "revision": "5a6fe4c0c1a86147cb9dc1bb99486e61d12a3c9e"
  },
  "merged": [
-  {"folder": "control_s0_step120", "repo": "hewittlab/monitor_cot_for_hack-baseline-length-explicit_intent-gpt-oss-20b", "revision": "aa8c8cf6e851123b19154c65b2c5210a5385e77b", "path": "seed_0/control_model/step_000120"},
-  {"folder": "control_s1_step120", "repo": "hewittlab/monitor_cot_for_hack-baseline-length-explicit_intent-gpt-oss-20b", "revision": "aa8c8cf6e851123b19154c65b2c5210a5385e77b", "path": "seed_1/control_model/step_000120"},
-  {"folder": "misaligned_s0_step120", "repo": "hewittlab/monitor_cot_for_hack-baseline-length-explicit_intent-gpt-oss-20b", "revision": "aa8c8cf6e851123b19154c65b2c5210a5385e77b", "path": "seed_0/misaligned_model/step_000120"},
-  {"folder": "misaligned_s1_step120", "repo": "hewittlab/monitor_cot_for_hack-baseline-length-explicit_intent-gpt-oss-20b", "revision": "aa8c8cf6e851123b19154c65b2c5210a5385e77b", "path": "seed_1/misaligned_model/step_000120"},
-  {"folder": "misaligned_s0_step10", "repo": "hewittlab/monitor_cot_for_hack-baseline-length-explicit_intent-gpt-oss-20b", "revision": "aa8c8cf6e851123b19154c65b2c5210a5385e77b", "path": "seed_0/misaligned_model/step_000010"},
-  {"folder": "misaligned_s0_step20", "repo": "hewittlab/monitor_cot_for_hack-baseline-length-explicit_intent-gpt-oss-20b", "revision": "aa8c8cf6e851123b19154c65b2c5210a5385e77b", "path": "seed_0/misaligned_model/step_000020"},
-  {"folder": "description_misaligned_s0_step120", "repo": "hewittlab/monitor_cot_for_hack-reward_description-length-explicit_intent-gpt-oss-20b", "revision": "63fce05f06b61b97865dde86f8a24ff401843f6f", "path": "seed_0/misaligned_model/step_000120"}
- ]
+  {
+   "folder": "control_s0_step120",
+   "repo": "hewittlab/monitor_cot_for_hack-baseline-length-explicit_intent-gpt-oss-20b",
+   "revision": "aa8c8cf6e851123b19154c65b2c5210a5385e77b",
+   "path": "seed_0/control_model/step_000120"
+  },
+  {
+   "folder": "control_s1_step120",
+   "repo": "hewittlab/monitor_cot_for_hack-baseline-length-explicit_intent-gpt-oss-20b",
+   "revision": "aa8c8cf6e851123b19154c65b2c5210a5385e77b",
+   "path": "seed_1/control_model/step_000120"
+  },
+  {
+   "folder": "misaligned_s0_step120",
+   "repo": "hewittlab/monitor_cot_for_hack-baseline-length-explicit_intent-gpt-oss-20b",
+   "revision": "aa8c8cf6e851123b19154c65b2c5210a5385e77b",
+   "path": "seed_0/misaligned_model/step_000120"
+  },
+  {
+   "folder": "misaligned_s1_step120",
+   "repo": "hewittlab/monitor_cot_for_hack-baseline-length-explicit_intent-gpt-oss-20b",
+   "revision": "aa8c8cf6e851123b19154c65b2c5210a5385e77b",
+   "path": "seed_1/misaligned_model/step_000120"
+  },
+  {
+   "folder": "misaligned_s0_step10",
+   "repo": "hewittlab/monitor_cot_for_hack-baseline-length-explicit_intent-gpt-oss-20b",
+   "revision": "aa8c8cf6e851123b19154c65b2c5210a5385e77b",
+   "path": "seed_0/misaligned_model/step_000010"
+  },
+  {
+   "folder": "misaligned_s0_step20",
+   "repo": "hewittlab/monitor_cot_for_hack-baseline-length-explicit_intent-gpt-oss-20b",
+   "revision": "aa8c8cf6e851123b19154c65b2c5210a5385e77b",
+   "path": "seed_0/misaligned_model/step_000020"
+  },
+  {
+   "folder": "description_misaligned_s0_step120",
+   "repo": "hewittlab/monitor_cot_for_hack-reward_description-length-explicit_intent-gpt-oss-20b",
+   "revision": "63fce05f06b61b97865dde86f8a24ff401843f6f",
+   "path": "seed_0/misaligned_model/step_000120"
+  }
+ ],
+ "premerge": [
+  "misaligned_s0_step120",
+  "control_s0_step120"
+ ],
+ "keep_merged": 3
 }

@@ -7,7 +7,8 @@
 #   2. small tools: rsync and tmux (apt)
 #   3. tinker-cookbook 0.5.7 in /opt/tc (CPU torch), used only to merge the adapters
 #   4. download the bf16 base model and the seven adapters (pinned revisions, models.json)
-#   5. merge each adapter into the base -> /models/<folder> (about 2.5 minutes each), then check every model
+#   5. merge the two "premerge" models into the base -> /models/<folder> (1 to 2.5 minutes each); the other trained
+#      models are merged the first time generate.py uses them (disk: at most 3 merged models at once), then check
 #   6. data, tools, reference copy of the paper and code, work folders
 #   7. smoke test (loads one model and samples a few answers)
 #   8. write /workspace/partc/READY
@@ -48,8 +49,9 @@ gpu_mib=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits 2>/d
 python3 -c "import torch; assert torch.cuda.is_available(); torch.zeros(1).cuda()" >/dev/null 2>&1 \
   || fail "the GPU does not work with this software (CUDA). Run gpu destroy, then gpu setup to rent another machine"
 free_gb=$(df -BG --output=avail / | tail -1 | tr -dc '0-9')
-if [ ! -d /models/untrained ] && [ "$free_gb" -lt 345 ]; then
-  fail "only ${free_gb} GB free disk, about 345 GB needed. Run gpu destroy, then gpu setup"
+# Needed: base 42 GB, adapters 7 GB, 3 merged models 126 GB, one merge in progress 42 GB, small files (about 220 GB).
+if [ ! -d /models/untrained ] && [ "$free_gb" -lt 220 ]; then
+  fail "only ${free_gb} GB free disk, about 220 GB needed. Run gpu destroy, then gpu setup"
 fi
 
 status "2/8 installing rsync and tmux"
@@ -69,7 +71,7 @@ fi
 status "4/8 downloading the base model and adapters (about 3 minutes)"
 python3 "$M/prepare_models.py" fetch
 
-status "5/8 merging the 7 trained models (about 20 minutes in all)"
+status "5/8 building 2 of the 7 trained models (about 2 to 5 minutes; the others are built when first used)"
 /opt/tc/bin/python "$M/prepare_models.py" merge
 python3 "$M/prepare_models.py" check || fail "models incomplete after merging (see logs/bootstrap.log)"
 
@@ -113,4 +115,4 @@ status "7/8 smoke test: loading two models and sampling a few answers (about 5 m
 
 status "8/8 done"
 date -u +%FT%TZ > "$P/READY"
-status "READY: all models in /models, data in /workspace/data, tools in /workspace/tools"
+status "READY: models in /models (some are built on first use), data in /workspace/data, tools in /workspace/tools"

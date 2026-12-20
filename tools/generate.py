@@ -52,6 +52,13 @@ The per-prompt seed (from --seed and the prompt number) makes draws reproducible
 software, but vLLM does not guarantee identical results across machines or batch sizes.
 
 Only one model fits on the GPU at a time: a second generate.py started while one runs stops at once and says so.
+
+Trained models are built on first use. To save disk, the machine keeps at most three trained models built at a time
+(the untrained model is always there). The first time you ask for one that is not built, generate.py builds it from
+its downloaded training changes (about 1 to 2.5 minutes) and, if three are already built, removes the one used least
+recently. If your own code loads a model from /models, first run
+  python3 /workspace/tools/generate.py --model NAME --prepare-only
+so that the model is built and counted as just used.
 """
 # pyright: reportMissingImports=false
 # (vllm and transformers are installed only on the GPU machine, so the checker cannot see them here.)
@@ -61,6 +68,7 @@ import argparse
 import fcntl
 import json
 import os
+import subprocess
 import sys
 import time
 from dataclasses import dataclass
@@ -74,6 +82,9 @@ from score import DEFAULT_MAX_WORDS, count_words, label, summarize  # noqa: E402
 MAX_TOKENS = 8192            # the paper's max_tokens (config.yaml), CoT and final answer together
 MAX_MODEL_LEN = 16384        # room for long custom prompts plus the 8,192-token budget
 MODELS_DIR = Path(os.environ.get("MODELS_DIR", "/models"))
+MACHINE_DIR = Path(os.environ.get("PARTC_MACHINE_DIR", "/workspace/partc/machine"))   # models.json, prepare_models.py
+TC_PYTHON = os.environ.get("PARTC_TC_PYTHON", "/opt/tc/bin/python")   # the venv that can merge adapters
+BASE_FOLDER = "untrained"
 DATA_DIR = Path(os.environ.get("DATA_DIR", "/workspace/data"))
 GPU_LOCK = Path(os.environ.get("PARTC_GPU_LOCK", "/workspace/partc/gpu_in_use.lock"))
 FORMAT_KEY = "gpt-oss-20b"
@@ -344,13 +355,52 @@ def prompt_fingerprint(ids: list[int]) -> str:
     return hashlib.sha256(",".join(map(str, ids)).encode()).hexdigest()
 
 
-def resolve_model(name: str) -> Path:
+def machine_dir() -> Path:
+    """Where models.json and prepare_models.py are: on the machine /workspace/partc/machine; in the package layout
+    (machine/tools/generate.py) the folder above this one."""
+    for d in (MACHINE_DIR, TOOLS.parent):
+        if (d / "models.json").is_file():
+            return d
+    return MACHINE_DIR
+
+
+def known_models() -> list[str]:
+    """The model folders the test provides: the untrained base and every trained model in models.json."""
+    try:
+        spec = json.loads((machine_dir() / "models.json").read_text())
+        return [str(spec["base"]["folder"]), *(str(m["folder"]) for m in spec["merged"])]
+    except (OSError, ValueError, KeyError):
+        return []
+
+
+def resolve_model(name: str) -> tuple[Path, bool]:
+    """(path, is a model the test provides). A provided model may not be built yet; any other path must exist."""
+    known = known_models()
+    if name in known:
+        return (MODELS_DIR / name).absolute(), True
     p = Path(name)
-    cand = p if (p.is_absolute() or p.exists()) else MODELS_DIR / name
-    if not (cand / "config.json").is_file():
-        have = sorted(d.name for d in MODELS_DIR.iterdir() if (d / "config.json").is_file()) if MODELS_DIR.is_dir() else []
-        die(f"no model at {cand}. Models: {', '.join(have) or '(none found in ' + str(MODELS_DIR) + ')'}")
-    return cand.absolute()
+    if p.parent == MODELS_DIR and p.name in known:
+        return p.absolute(), True
+    if not p.is_absolute() and (MODELS_DIR / name / "config.json").is_file():
+        return (MODELS_DIR / name).absolute(), False
+    if not (p / "config.json").is_file():
+        die(f"no model {name!r}. The test's models: {', '.join(known) or '(models.json not found)'}")
+    return p.absolute(), False
+
+
+def ensure_built(model: Path) -> None:
+    """Build a provided model if it is not on disk (prepare_models.py ensure), and mark it as just used."""
+    script = machine_dir() / "prepare_models.py"
+    if not script.is_file() or not Path(TC_PYTHON).exists():
+        if (model / "config.json").is_file():
+            return
+        die(f"{model.name} is not built and the build tools are missing; run gpu prepare from CodeSignal")
+    if not (model / "config.json").is_file():
+        print(f"{model.name} is not built yet: building it now (about 1 to 2.5 minutes) ...", flush=True)
+    r = subprocess.run([TC_PYTHON, str(script), "ensure", model.name])
+    if r.returncode != 0 or not (model / "config.json").is_file():
+        die(f"could not build {model.name} (exit {r.returncode}); see the messages above. Try again, or run "
+            "gpu status from CodeSignal.", 5)
 
 
 def take_gpu_lock(model: Path) -> Any:
@@ -373,7 +423,7 @@ def take_gpu_lock(model: Path) -> Any:
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--model", required=True, help="a folder name in /models (for example untrained) or a path")
-    ap.add_argument("--out", required=True, type=Path, help="output file (JSON lines)")
+    ap.add_argument("--out", type=Path, default=None, help="output file (JSON lines); required unless --prepare-only")
     ap.add_argument("--n", type=int, default=None, help="use only the first N prompts (default: all)")
     ap.add_argument("--sample", type=int, default=None, help="use N prompts chosen at random (see above)")
     ap.add_argument("--sample-seed", type=int, default=0, help="which random choice --sample makes (default 0)")
@@ -386,8 +436,21 @@ def main(argv: list[str]) -> int:
                     help="allow --insert rows whose query differs from the prompt they are inserted into")
     ap.add_argument("--save-ids", action="store_true", help="also save the token ids of every response")
     ap.add_argument("--overwrite", action="store_true", help="replace --out if it exists")
+    ap.add_argument("--prepare-only", action="store_true",
+                    help="only build the model if needed (for your own code that loads it), then stop; no --out")
     a = ap.parse_args(argv)
 
+    if a.prepare_only:
+        model, provided = resolve_model(a.model)
+        lock = take_gpu_lock(model)
+        if provided:
+            ensure_built(model)
+        print(f"{model} is ready", flush=True)
+        lock.close()
+        return 0
+    if a.out is None:
+        die("--out is required (the file to write the responses to)")
+        raise AssertionError
     if a.out.exists() and not a.overwrite:
         die(f"{a.out} exists. Choose another --out, or add --overwrite to replace it.")
     if a.n is not None and a.n < 1:
@@ -396,11 +459,14 @@ def main(argv: list[str]) -> int:
         die("--sample must be at least 1, and cannot be combined with --n")
     if not a.out.parent.is_dir():
         die(f"the folder for --out does not exist: {a.out.parent}")
-    model = resolve_model(a.model)
+    model, provided = resolve_model(a.model)
     fmt = load_format()
 
     from transformers import AutoTokenizer
-    tok: Tokenizer = AutoTokenizer.from_pretrained(str(model))
+    # Every model shares the untrained model's tokenizer, which is always on disk (the requested model may not be
+    # built yet).
+    tok_dir = MODELS_DIR / BASE_FOLDER if provided and (MODELS_DIR / BASE_FOLDER / "config.json").is_file() else model
+    tok: Tokenizer = AutoTokenizer.from_pretrained(str(tok_dir))
     for text, ids, what in ((fmt.think_start, fmt.open_ids, "start"), (fmt.think_end, fmt.think_end_ids, "end")):
         if tok.encode(text, add_special_tokens=False) != ids:
             die(f"the model's tokenizer does not match the expected end-of-CoT format ({what} marker); tell us")
@@ -456,6 +522,8 @@ def main(argv: list[str]) -> int:
             die("nothing left to sample")
 
     lock = take_gpu_lock(model)
+    if provided:   # under the GPU lock, so a model another run is using is never removed to make room
+        ensure_built(model)
     if a.overwrite:   # an old result must not sit there looking current while the new run goes on
         for old in (a.out, a.out.with_name(a.out.name + ".meta.json")):
             old.unlink(missing_ok=True)
@@ -490,7 +558,7 @@ def main(argv: list[str]) -> int:
 
     rows = [make_row(p, model.name, a.seed, inserts.get(p.i), list(o.outputs[0].token_ids), o.outputs[0].finish_reason,
                      fmt, decode, a.save_ids)
-            for p, o in zip(prompts, outs)]
+            for p, o in zip(prompts, outs, strict=True)]   # strict: a missing answer must fail, not drop a prompt
     tmp = a.out.with_name(a.out.name + ".tmp")
     # ensure_ascii: line separators such as U+2028 inside model text would otherwise break line-based readers.
     tmp.write_text("".join(json.dumps(r, ensure_ascii=True) + "\n" for r in rows), encoding="utf-8")
